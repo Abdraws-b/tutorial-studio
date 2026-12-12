@@ -20,11 +20,12 @@ export default function CompressTool({ initial, onClose }) {
     [name, setName] = useState(initial?.name || ""),
     [info, setInfo] = useState(null);
   const [mode, setMode] = useState("preset"),
-    [preset, setPreset] = useState("small"),
+    [preset, setPreset] = useState("great"),
     [target, setTarget] = useState(10),
     [format, setFormat] = useState("auto");
   const [phase, setPhase] = useState("idle"),
     [prog, setProg] = useState(0),
+    [stage, setStage] = useState("Compressing"),
     [res, setRes] = useState(null),
     [err, setErr] = useState("");
   const [over, setOver] = useState(false),
@@ -91,9 +92,12 @@ export default function CompressTool({ initial, onClose }) {
           const p = PRESETS.find((x) => x.id === preset);
           return {
             h: Math.min(p.h, info.h),
-            v: Math.max(80, Math.min(p.v, Math.round(origKbps * 0.75 - p.a))),
+            v: Math.max(80, Math.min(p.v, Math.round(origKbps * 0.85 - p.a))),
             a: p.a,
             fps: p.fps,
+            mono: !!p.mono,
+            qv: p.qv,
+            qa: p.qa,
           };
         })()
       : settingsForTarget(Math.max(0.5, +target || 1), info.dur, info.h);
@@ -103,6 +107,7 @@ export default function CompressTool({ initial, onClose }) {
     setErr("");
     setPhase("work");
     setProg(0);
+    setStage("Compressing");
     abort.current = new AbortController();
     try {
       const r = await compressVideo({
@@ -111,8 +116,17 @@ export default function CompressTool({ initial, onClose }) {
         vkbps: settings.v,
         akbps: settings.a,
         fps: settings.fps,
+        mono: settings.mono,
+        qv: settings.qv,
+        qa: settings.qa,
         format,
-        onProgress: setProg,
+        targetBytes:
+          mode === "target" ? Math.max(0.5, +target || 1) * 1048576 : undefined,
+        capBytes: mode === "preset" ? est * 1.25 : undefined,
+        onProgress: (p, l) => {
+          setProg(p);
+          if (l) setStage(l);
+        },
         signal: abort.current.signal,
       });
       setRes(r);
@@ -281,7 +295,7 @@ export default function CompressTool({ initial, onClose }) {
                       <div>
                         <b>
                           {p.name}
-                          {info ? ", about " + mb(e) : ""}
+                          {info ? ", up to " + mb(e) : ""}
                         </b>
                         <span>{p.desc}</span>
                       </div>
@@ -342,14 +356,18 @@ export default function CompressTool({ initial, onClose }) {
             </div>
             {info && settings && (
               <p className="note">
-                <b>Expected result: about {mb(est)}</b> (now {mb(file.size)}).
-                The final size can differ a little.
+                <b>
+                  {mode === "target" ? "Aim: about " : "Up to about "}
+                  {mb(est)}
+                </b>{" "}
+                (now {mb(file.size)}). Screen recordings usually come out
+                smaller than this, because still moments cost almost nothing.
               </p>
             )}
             {info && (
               <p className="note">
-                Compressing takes about as long as the video plays (
-                {clock(info.dur)}). Keep this tab open and in view.
+                Compressing takes roughly half as long as the video plays (about{" "}
+                {clock(info.dur / 2)}). Keep this tab open and in view.
               </p>
             )}
             {busy ? (
@@ -361,7 +379,7 @@ export default function CompressTool({ initial, onClose }) {
                   aria-valuenow={Math.round(prog * 100)}
                 >
                   <div className="prog-head">
-                    <span>Compressing</span>
+                    <span>{stage}</span>
                     <b>{Math.round(prog * 100)}%</b>
                   </div>
                   <div className="pbar">
